@@ -402,10 +402,70 @@
     </button>
   </div>
   
-  <script>
-    // データ保存用
-    let receipts = [];
-    const STORAGE_KEY = 'receipt-budget-data';
+      // アップロード処理（FormData を使用）
+    async function uploadFiles(files) {
+      const formData = new FormData();
+      
+      for (let i = 0; i < files.length; i++) {
+        formData.append('files', files[i]);
+      }
+      
+      uploadBtnText.textContent = '📤 アップロード中...';
+      
+      try {
+        const response = await fetch('/upload', {
+          method: 'POST',
+          body: formData
+        });
+        
+        if (!response.ok) {
+          throw new Error('Upload failed: ' + response.status);
+        }
+        
+        const result = await response.json();
+        
+        // 結果を処理
+        if (result.status === 'success') {
+          for (let i = 0; i < result.receipts.length; i++) {
+            const r = result.receipts[i];
+            
+            // 画像データを保持
+            const blob = await fetch(r.imageSrc);
+            const blobData = await blob.blob();
+            const base64 = await new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(reader.result);
+              reader.readAsDataURL(blobData);
+            });
+            
+            receipts.push({
+              imageData: base64,
+              text: r.text || 'テキスト認識できません',
+              amount: r.amount || 0,
+              date: r.date || new Date().toISOString(),
+              category: r.category || '雑費',
+              receiptId: r.receiptId || 'RE-' + Date.now() + '-' + i
+            });
+          }
+        } else {
+          alert('アップロードに失敗しました：' + (result.message || '不明なエラー'));
+          resetUpload();
+          return;
+        }
+      } catch (err) {
+        console.error('Upload error:', err);
+        alert('アップロード中にエラーが発生しました\n' + err.message);
+        resetUpload();
+        return;
+      }
+    }
+    
+    // アップロード後処理
+    function handleUploadComplete() {
+      uploadBtnText.textContent = '📸 レシート画像を選択';
+      uploadBtn.disabled = false;
+      updateUI();
+    }
     
     // 初期表示用カテゴリ
     const categories = [
