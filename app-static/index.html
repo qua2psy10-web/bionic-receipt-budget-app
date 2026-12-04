@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>レシート家計簿</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      background: #f5f5f7;
+      padding: 16px;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 24px;
+      padding: 20px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border-radius: 16px;
+      color: white;
+    }
+    .header h1 { font-size: 24px; margin-bottom: 8px; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .stat-card h3 { font-size: 14px; color: #666; margin-bottom: 8px; }
+    .stat-card .value { font-size: 24px; font-weight: bold; color: #333; }
+    .upload-section {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .upload-area {
+      border: 2px dashed #ccc;
+      border-radius: 12px;
+      padding: 30px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+      margin-bottom: 16px;
+    }
+    .upload-area:hover { border-color: #667eea; background: #f8f9ff; }
+    .upload-area.dragover { border-color: #667eea; background: #f0f2ff; }
+    .upload-hint { color: #999; margin-top: 8px; }
+    .upload-btn {
+      display: inline-block;
+      background: #667eea;
+      color: white;
+      padding: 12px 28px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.2s;
+      border: none;
+    }
+    .upload-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); }
+    .receipt-list { margin-bottom: 24px; }
+    .receipt-list h2 { font-size: 20px; margin-bottom: 16px; color: #333; }
+    .receipt-card {
+      background: white;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .receipt-thumb {
+      width: 80px;
+      height: 80px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 2px solid #eee;
+    }
+    .receipt-title { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+    .receipt-details { font-size: 14px; color: #666; }
+    .receipt-amount { font-size: 20px; font-weight: 700; color: #e74c3c; margin-top: 8px; }
+    .receipt-date { font-size: 12px; color: #999; }
+    .category-section {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .category-section h2 { font-size: 20px; margin-bottom: 16px; }
+    .category-item { display: flex; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .category-bar {
+      flex: 1;
+      min-width: 100px;
+      height: 24px;
+      background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+      border-radius: 12px;
+      position: relative;
+      overflow: hidden;
+    }
+    .category-bar span {
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 8px;
+      color: white;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .category-name { font-weight: 600; font-size: 14px; }
+    .category-total { font-weight: 700; font-size: 14px; }
+    .btn {
+      padding: 12px 24px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.2s;
+    }
+    .btn-danger { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); color: white; }
+    .btn-danger:hover { transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+    @media (max-width: 768px) {
+      .stats { grid-template-columns: 1fr; gap: 12px; }
+      .stat-card .value { font-size: 20px; }
+      .receipt-card { flex-direction: row; padding: 12px; }
+      .receipt-thumb { width: 60px; height: 60px; }
+      .category-bar { flex: 2; min-width: 80px; height: 20px; }
+      .category-bar span { width: 20px; font-size: 10px; }
+      body { padding: 12px; }
+    }
+    @media (max-width: 480px) {
+      .receipt-card { flex-direction: column; }
+      .receipt-header { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🏠 レシート家計簿</h1>
+    <p>レシート画像一枚一枚をスキャンして家計管理を簡単に！</p>
+  </div>
+  <div class="stats">
+    <div class="stat-card">
+      <h3>総支出額</h3>
+      <div class="value" id="total-amount">¥0</div>
+    </div>
+    <div class="stat-card">
+      <h3>登録済みレシート数</h3>
+      <div class="value" id="receipt-count">0</div>
+    </div>
+    <div class="stat-card">
+      <h3>期間</h3>
+      <div class="value" id="total-dates">-</div>
+    </div>
+  </div>
+  <div class="upload-section">
+    <div class="upload-area" id="upload-area">
+      <div style="font-size: 48px;">📸</div>
+      <div class="upload-hint">画像をドラッグ＆ドロップ<br>またはクリックして選択</div>
+    </div>
+    <input type="file" id="file-input" multiple accept="image/*" style="display: none;">
+    <div style="text-align: center; margin-top: 12px;">
+      <button class="upload-btn" id="upload-btn">📸 レシート画像を選択</button>
+    </div>
+  </div>
+  <div class="receipt-list">
+    <h2>📋 レシート一覧</h2>
+    <div id="receipts-container"></div>
+  </div>
+  <div class="category-section">
+    <h2>📊 カテゴリ別支出</h2>
+    <div id="category-list"></div>
+  </div>
+  <script>
+    let receipts = [];
+    const STORAGE_KEY = 'receipt-budget-app';
+    const categories = [
+      { name: '食費', color: '#3498db' },
+      { name: '光熱費', color: '#9b59b6' },
+      { name: '通信費', color: '#2ecc71' },
+      { name: '交通費', color: '#e67e22' },
+      { name: '医療費', color: '#e74c3c' },
+      { name: '雑費', color: '#f39c12' }
+    ];
+    function init() {
+      loadFromStorage();
+      updateUI();
+    }
+    function loadFromStorage() {
+      const data = localStorage.getItem(STORAGE_KEY);
+      if (data) {
+        try {
+          receipts = JSON.parse(data);
+        } catch (e) {
+          console.error('Storage data is invalid:', e);
+          receipts = [];
+        }
+      }
+    }
+    function saveToStorage() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(receipts));
+    }
+    const uploadArea = document.getElementById('upload-area');
+    const fileInput = document.getElementById('file-input');
+    const uploadBtn = document.getElementById('upload-btn');
+    uploadArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      uploadArea.classList.add('dragover');
+    });
+    uploadArea.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      uploadArea.classList.remove('dragover');
+    });
+    uploadArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      uploadArea.classList.remove('dragover');
+      handleFileUpload(e.dataTransfer.files);
+    });
+    uploadBtn.addEventListener('click', () => {
+      fileInput.click();
+    });
+    fileInput.addEventListener('change', (e) => {
+      handleFileUpload(e.target.files);
+    });
+    function handleFileUpload(files) {
+      uploadBtn.disabled = true;
+      uploadBtn.textContent = '📤 処理中...';
+      const imageFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) {
+        alert('画像ファイルを選択してください');
+        uploadBtn.textContent = '📸 レシート画像を選択';
+        uploadBtn.disabled = false;
+        return;
+      }
+      imageFiles.forEach((file, index) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const category = detectCategory('デモレシート ' + (index + 1));
+          const receipt = {
+            id: Date.now() + index,
+            imageData: e.target.result,
+            text: 'デモレシート ' + (index + 1),
+            amount: 5000 + index * 1000,
+            date: new Date(),
+            category: category,
+            receiptId: 'RE-' + (index + 1)
+          };
+          receipts.push(receipt);
+          saveToStorage();
+          updateUI();
+        };
+        reader.readAsDataURL(file);
+      });
+      uploadBtn.textContent = '📸 レシート画像を選択';
+    }
+    function detectCategory(text) {
+      if (text.includes('スーパー') || text.includes('コンビニ') || 
+          text.includes('飲食店') || text.includes('カフェ') || text.includes('菓子')) {
+        return '食費';
+      }
+      if (text.includes('電力') || text.includes('ガス') || text.includes('水道') ||
+          text.includes('NHK') || text.includes('電気')) {
+        return '光熱費';
+      }
+      if (text.includes('NTT') || text.includes('光通信') || text.includes('インターネット') ||
+          text.includes('docomo') || text.includes('au') || text.includes('SoftBank')) {
+        return '通信費';
+      }
+      if (text.includes('JR') || text.includes('バス') || text.includes('地下鉄') ||
+          text.includes('タクシー') || text.includes('高速')) {
+        return '交通費';
+      }
+      if (text.includes('医療') || text.includes('薬局') || text.includes('病院')) {
+        return '医療費';
+      }
+      return '雑費';
+    }
+    function updateUI() {
+      calculateStats();
+      renderReceipts();
+      renderCategories();
+      toggleClearButton();
+    }
+    function calculateStats() {
+      const total = receipts.reduce((sum, r) => sum + (r.amount || 0), 0);
+      const count = receipts.length;
+      if (count > 0) {
+        const dates = receipts.map(r => r.date).sort((a, b) => new Date(b) - new Date(a)).slice(0, 3);
+        totalDatesEl.textContent = dates.map(d => 
+          `${d.getMonth() + 1}月${d.getDate()}日`
+        ).join(' / ');
+      } else {
+        totalDatesEl.textContent = '-';
+      }
+      totalAmountEl.textContent = '¥' + total.toLocaleString();
+      receiptCountEl.textContent = count;
+      saveToStorage();
+    }
+    const totalAmountEl = document.getElementById('total-amount');
+    const receiptCountEl = document.getElementById('receipt-count');
+    const totalDatesEl = document.getElementById('total-dates');
+    function renderReceipts() {
+      const container = document.getElementById('receipts-container');
+      if (receipts.length === 0) {
+        container.innerHTML = '<p style="color: #999; text-align: center; padding: 20px;">レシート画像をアップロードしてください</p>';
+        return;
+      }
+      const html = receipts.map((r, index) => '
+        <div class="receipt-card" style="animation: fadeIn 0.3s ease-out ' + (index * 0.1) + 's">
+          <div class="receipt-header">
+            <img src="' + r.imageData + '" alt="レシート画像" class="receipt-thumb">
+            <div class="receipt-info">
+              <div class="receipt-title">' + r.category + '</div>
+              <div class="receipt-details">' + r.date.toLocaleDateString('ja-JP') + '</div>
+              <div class="receipt-amount">¥' + r.amount.toLocaleString() + '</div>
+            </div>
+          </div>
+          <div class="receipt-date">
+            ' + r.date.toLocaleDateString('ja-JP') + ' | ' + r.category + ' | ¥' + r.amount.toLocaleString() + '
+          </div>
+        </div>
+      ').join('');
+      container.innerHTML = html;
+    }
+    function renderCategories() {
+      const categoryMap = {};
+      receipts.forEach(r => {
+        const cat = r.category;
+        categoryMap[cat] = (categoryMap[cat] || 0) + (r.amount || 0);
+      });
+      const sorted = Object.entries(categoryMap).sort((a, b) => b[1] - a[1]);
+      const html = sorted.map(([cat, amount]) => '
+        <div class="category-item">
+          <div class="category-bar" style="width: ' + (amount / (totalAmountEl.textContent.includes('¥') ? parseInt(totalAmountEl.textContent.replace('¥', '')) : 0) * 100) + '%">
+            <span>' + amount.toLocaleString() + '円</span>
+          </div>
+          <div class="category-name" style="color: ' + (categories.find(c => c.name === cat)?.color || '#666') + '">' + cat + '</div>
+          <div class="category-total">' + amount.toLocaleString() + '円</div>
+        </div>
+      ').join('');
+      document.getElementById('category-list').innerHTML = html;
+    }
+    function toggleClearButton() {
+      const btn = document.getElementById('clear-btn');
+      if (btn) {
+        btn.style.display = receipts.length > 0 ? 'block' : 'none';
+      }
+    }
+    const clearBtn = document.getElementById('clear-btn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        if (confirm('すべてのデータをリセットしますか？')) {
+          receipts = [];
+          saveToStorage();
+          updateUI();
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>
