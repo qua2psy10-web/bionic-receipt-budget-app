@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>レシート家計簿</title>
+  <title>レシート家計簿（OCR 搭載）</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -43,6 +43,19 @@
       margin-bottom: 24px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.1);
     }
+    .api-settings {
+      margin-bottom: 16px;
+      padding: 12px;
+      background: #f8f9ff;
+      border-radius: 8px;
+    }
+    .api-input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+    }
     .upload-area {
       border: 2px dashed #ccc;
       border-radius: 12px;
@@ -68,6 +81,18 @@
       border: none;
     }
     .upload-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); }
+    .upload-btn:disabled { background: #ccc; cursor: not-allowed; transform: none; }
+    .status-indicator {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-left: 8px;
+    }
+    .status-free { background: #2ecc71; color: white; }
+    .status-paid { background: #e67e22; color: white; }
+    .status-expired { background: #e74c3c; color: white; }
     .receipt-list { margin-bottom: 24px; }
     .receipt-list h2 { font-size: 20px; margin-bottom: 16px; color: #333; }
     .receipt-card {
@@ -88,6 +113,25 @@
     .receipt-details { font-size: 14px; color: #666; }
     .receipt-amount { font-size: 20px; font-weight: 700; color: #e74c3c; margin-top: 8px; }
     .receipt-date { font-size: 12px; color: #999; }
+    .ocr-info {
+      font-size: 12px;
+      color: #888;
+      margin-top: 8px;
+      padding: 8px;
+      background: #f8f9ff;
+      border-radius: 6px;
+    }
+    .ocr-preview {
+      font-size: 11px;
+      color: #999;
+      margin-top: 4px;
+      padding: 6px;
+      background: #fff;
+      border-radius: 4px;
+      max-height: 60px;
+      overflow-y: auto;
+      word-break: break-all;
+    }
     .category-section {
       background: white;
       padding: 20px;
@@ -131,6 +175,39 @@
     }
     .btn-danger { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); color: white; }
     .btn-danger:hover { transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+    .btn-small {
+      padding: 8px 16px;
+      font-size: 12px;
+    }
+    .loading-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.7);
+      z-index: 1000;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+    }
+    .loading-overlay.active { display: flex; }
+    .spinner {
+      width: 50px;
+      height: 50px;
+      border: 4px solid #f3f3f3;
+      border-top: 4px solid #667eea;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .loading-overlay p {
+      margin-top: 16px;
+      color: white;
+      font-size: 16px;
+      font-weight: 600;
+    }
     @media (max-width: 768px) {
       .stats { grid-template-columns: 1fr; gap: 12px; }
       .stat-card .value { font-size: 20px; }
@@ -148,9 +225,27 @@
 </head>
 <body>
   <div class="header">
-    <h1>🏠 レシート家計簿</h1>
+    <h1>🏠 レシート家計簿（OCR 搭載）</h1>
     <p>レシート画像一枚一枚をスキャンして家計管理を簡単に！</p>
   </div>
+  
+  <div class="api-settings">
+    <div class="api-card">
+      <h3 style="margin-bottom: 8px;">🔑 OCR キー設定</h3>
+      <input type="password" id="api-key" class="api-input" placeholder="OCR.Space の API キーを入力してください" value="demo_key">
+      <button id="save-api-key" class="btn" style="margin-top: 8px;">保存</button>
+      <div class="status-indicator status-free" id="api-status">無料プラン</div>
+      <div class="usage-counter" style="margin-top: 8px; font-size: 12px; color: #666;">
+        使用回：<span id="usage-count">0/100</span>
+      </div>
+      <p style="font-size: 11px; color: #888; margin-top: 8px;">
+        ※初期はデモキーのため、「保存」して使用できます。<br>
+        無料枠（日 100 回）を使い切ったら有料キーが必要になります。<br>
+        詳細：<a href="https://ocr.space/ocrapi" target="_blank" style="color: #667eea;">https://ocr.space/ocrapi</a>
+      </p>
+    </div>
+  </div>
+  
   <div class="stats">
     <div class="stat-card">
       <h3>総支出額</h3>
@@ -165,6 +260,7 @@
       <div class="value" id="total-dates">-</div>
     </div>
   </div>
+  
   <div class="upload-section">
     <div class="upload-area" id="upload-area">
       <div style="font-size: 48px;">📸</div>
@@ -175,17 +271,30 @@
       <button class="upload-btn" id="upload-btn">📸 レシート画像を選択</button>
     </div>
   </div>
+  
+  <div class="loading-overlay" id="loading-overlay">
+    <div class="spinner"></div>
+    <p>レシートを読み取っています...</p>
+  </div>
+  
   <div class="receipt-list">
     <h2>📋 レシート一覧</h2>
     <div id="receipts-container"></div>
   </div>
+  
   <div class="category-section">
     <h2>📊 カテゴリ別支出</h2>
     <div id="category-list"></div>
   </div>
+  
+  <div id="clear-btn" style="display: none; text-align: center; margin-top: 24px;">
+    <button class="btn btn-danger btn-small" id="clear-btn">🗑️ すべてのデータを削除</button>
+  </div>
+  
   <script>
     let receipts = [];
-    const STORAGE_KEY = 'receipt-budget-app';
+    let usageCount = 0;
+    const STORAGE_KEY = 'receipt-budget-app-ocr';
     const categories = [
       { name: '食費', color: '#3498db' },
       { name: '光熱費', color: '#9b59b6' },
@@ -194,10 +303,25 @@
       { name: '医療費', color: '#e74c3c' },
       { name: '雑費', color: '#f39c12' }
     ];
+    
+    // OCR の日使用回数を保存・取得（localStorage）
+    function saveUsageCount(count) {
+      localStorage.setItem(STORAGE_KEY + '-usage', JSON.stringify(count));
+    }
+    function getUsageCount() {
+      const data = localStorage.getItem(STORAGE_KEY + '-usage');
+      return data ? JSON.parse(data) : 0;
+    }
+    function getUsageLimit() {
+      return 100; // 無料枠の上限
+    }
+    
     function init() {
       loadFromStorage();
+      loadApiKey();
       updateUI();
     }
+    
     function loadFromStorage() {
       const data = localStorage.getItem(STORAGE_KEY);
       if (data) {
@@ -209,12 +333,29 @@
         }
       }
     }
+    
     function saveToStorage() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(receipts));
     }
+    
+    function loadApiKey() {
+      const saved = localStorage.getItem('ocr-space-api-key');
+      const input = document.getElementById('api-key');
+      if (saved) {
+        input.value = saved;
+      }
+    }
+    
+    document.getElementById('save-api-key').addEventListener('click', () => {
+      const key = document.getElementById('api-key').value;
+      localStorage.setItem('ocr-space-api-key', key);
+      showNotification('API キーが保存されました', 'success');
+    });
+    
     const uploadArea = document.getElementById('upload-area');
     const fileInput = document.getElementById('file-input');
     const uploadBtn = document.getElementById('upload-btn');
+    
     uploadArea.addEventListener('dragover', (e) => {
       e.preventDefault();
       uploadArea.classList.add('dragover');
@@ -234,65 +375,259 @@
     fileInput.addEventListener('change', (e) => {
       handleFileUpload(e.target.files);
     });
-    function handleFileUpload(files) {
+    
+    async function handleFileUpload(files) {
+      const key = document.getElementById('api-key').value;
+      
+      if (!key || key === 'demo_key' && usageCount >= getUsageLimit()) {
+        alert('API キーが必要です。設定画面で入力してください。');
+        return;
+      }
+      
+      // API 使用回数制限チェック
+      const currentUsage = getUsageCount();
+      if (currentUsage >= getUsageLimit()) {
+        alert('無料枠（日 100 回）を使い切りました。有料プランへのアップグレードをお勧めします。\n\n現在の使用回数：' + currentUsage + '/' + getUsageLimit());
+        return;
+      }
+      
+      usageCount += files.length;
+      saveUsageCount(usageCount);
+      updateAPIStatus();
+      
       uploadBtn.disabled = true;
-      uploadBtn.textContent = '📤 処理中...';
+      uploadBtn.textContent = '📤 OCR 処理中...';
+      
       const imageFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
       if (imageFiles.length === 0) {
         alert('画像ファイルを選択してください');
-        uploadBtn.textContent = '📸 レシート画像を選択';
         uploadBtn.disabled = false;
+        uploadBtn.textContent = '📸 レシート画像を選択';
         return;
       }
-      imageFiles.forEach((file, index) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const category = detectCategory('デモレシート ' + (index + 1));
-          const receipt = {
-            id: Date.now() + index,
-            imageData: e.target.result,
-            text: 'デモレシート ' + (index + 1),
-            amount: 5000 + index * 1000,
-            date: new Date(),
-            category: category,
-            receiptId: 'RE-' + (index + 1)
-          };
+      
+      const loadingOverlay = document.getElementById('loading-overlay');
+      loadingOverlay.classList.add('active');
+      
+      for (const file of imageFiles) {
+        try {
+          // 画像を Base64 に変換
+          const reader = new FileReader();
+          reader.readAsDataURL(file);
+          
+          await new Promise(resolve => {
+            reader.onload = () => resolve(reader.result);
+          });
+          
+          const imageData = reader.result;
+          
+          // OCR API に送信
+          const ocrResult = await callOCRSpaceAPI(imageData, key);
+          
+          const receipt = parseOCRResult(ocrResult, 'レシート ' + (receipts.length + 1));
           receipts.push(receipt);
           saveToStorage();
-          updateUI();
-        };
-        reader.readAsDataURL(file);
-      });
+          
+          // UI の更新
+          calculateStats();
+          renderReceipts();
+          renderCategories();
+          toggleClearButton();
+          updateAPIStatus();
+        } catch (err) {
+          console.error('OCR 処理エラー:', err);
+          alert('画像 ' + file.name + ' の処理に失敗しました');
+        }
+      }
+      
+      loadingOverlay.classList.remove('active');
+      uploadBtn.disabled = false;
       uploadBtn.textContent = '📸 レシート画像を選択';
+      
+      showNotification('画像が追加されました！' + receipts.length + ' レシート', 'success');
     }
+    
+    function showNotification(message, type) {
+      // シンプルな通知表示（実際に実装するには通知バーが必要）
+      console.log('[' + type + '] ' + message);
+    }
+    
+    function updateAPIStatus() {
+      const countEl = document.getElementById('usage-count');
+      const statusEl = document.getElementById('api-status');
+      const currentUsage = usageCount;
+      const limit = getUsageLimit();
+      
+      countEl.textContent = currentUsage + '/' + limit;
+      
+      if (currentUsage < 50) {
+        statusEl.textContent = '無料プラン';
+        statusEl.className = 'status-indicator status-free';
+      } else if (currentUsage < limit) {
+        statusEl.textContent = '制限中（' + (limit - currentUsage) + ' 回残りの）';
+        statusEl.className = 'status-indicator status-paid';
+      } else {
+        statusEl.textContent = '使用済み';
+        statusEl.className = 'status-indicator status-expired';
+      }
+    }
+    
+    async function callOCRSpaceAPI(imageData, apiKey) {
+      const formData = new FormData();
+      formData.append('image', imageData, 'receipt.jpg');
+      formData.append('api_key', apiKey);
+      formData.append('language', 'eng'); // 英語対応（日本語も試す）
+      
+      const response = await fetch('https://api.ocr.space/parse/image', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        throw new Error('API リクエストエラー: ' + response.status);
+      }
+      
+      const data = await response.json();
+      return data;
+    }
+    
+    function parseOCRResult(data, originalText) {
+      // OCR.Space のレスポンスを解析
+      const textBlocks = data.data?.ParsedResults?.[0]?.ParsedText;
+      
+      if (!textBlocks) {
+        return {
+          id: Date.now(),
+          imageData: null,
+          text: originalText,
+          amount: 0,
+          date: new Date(),
+          category: '未分類',
+          receiptId: 'RE-' + Date.now().toString().slice(-4),
+          ocrText: null,
+          ocrRaw: null
+        };
+      }
+      
+      // レシート文を解析：金額を検出
+      let amount = 0;
+      const amountMatch = textBlocks.match(/¥\$[¥円]?\s*(\d+(?:,\d{3})*(?:\.\d{0,2})?)\b([円yen円]/i);
+      if (amountMatch) {
+        let amountStr = amountMatch[1];
+        // 区切り文字を除去
+        amountStr = amountStr.replace(/,/g, '');
+        amount = Math.round(parseFloat(amountStr) * 100) / 100;
+      }
+      
+      // 代金・合計などのキーワードで金額検出
+      const totalMatch = textBlocks.match(/(?:代金|合計|total|TOTAL)[¥\$¥円]?\s*(\d+(?:,\d{3})*(?:\.\d{0,2})?)\b([円yen円yen]/i);
+      if (totalMatch && (!amountMatch || parseFloat(totalMatch[1]) > parseFloat(amountMatch[1] || '0'))) {
+        let totalAmountStr = totalMatch[1];
+        totalAmountStr = totalAmountStr.replace(/,/g, '');
+        amount = Math.round(parseFloat(totalAmountStr) * 100) / 100;
+      }
+      
+      // 日付を検出
+      let dateStr = '';
+      const datePattern = /(?:\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2})/;
+      const dateMatch = textBlocks.match(datePattern);
+      if (dateMatch) {
+        let fullDate = dateMatch[0];
+        const parts = fullDate.split(/[\/\-]/);
+        if (parts.length === 3) {
+          // YYYY/MM/DD または DD/MM/YYYY
+          dateStr = parts[0] + '-' + parts[1];
+          if (parseInt(parts[0]) > 12) {
+            // DD/MM/YYYY の場合
+            dateStr = parts[1] + '-' + parts[0];
+          }
+        }
+      }
+      
+      if (!dateStr) {
+        dateStr = new Date().toISOString().split('T')[0];
+      }
+      
+      // 店名を検出（最初の行など）
+      let shopName = originalText;
+      const lines = textBlocks.split('\n');
+      if (lines.length > 0) {
+        const firstLine = lines[0].trim();
+        // 数字が含まれていない行を店名候補
+        if (/^\D+/.test(firstLine) || /shop|store|co\.?ltd\.?|inc\.?/.test(firstLine) ||
+            /株式会社|有限会社|店|Market|Mart/.test(firstLine)) {
+          shopName = firstLine;
+        }
+      }
+      
+      // 店名が不明なら 1 行目から抽出（文字のみ）
+      if (shopName === originalText) {
+        const firstLine = lines[0].trim();
+        if (firstLine.length > 5 && /^[A-Za-z\u4E00-\u9FFF\u3040-\u30FF]+$/.test(firstLine)) {
+          shopName = firstLine;
+        }
+      }
+      
+      // カテゴリ自動判定
+      const category = detectCategory(textBlocks);
+      
+      return {
+        id: Date.now(),
+        imageData: null,
+        text: textBlocks,
+        amount: amount || 0,
+        date: dateStr ? new Date(dateStr + 'T00:00:00') : new Date(),
+        category: category,
+        receiptId: 'RE-' + Date.now().toString().slice(-4),
+        ocrText: textBlocks,
+        ocrRaw: null
+      };
+    }
+    
     function detectCategory(text) {
       if (text.includes('スーパー') || text.includes('コンビニ') || 
-          text.includes('飲食店') || text.includes('カフェ') || text.includes('菓子')) {
+          text.includes('コンビニエンス') || text.includes('コンビニ') ||
+          text.includes('飲食店') || text.includes('カフェ') || text.includes('菓子') ||
+          text.includes('ファミリーマート') || text.includes('ローソン') || text.includes('セブン') ||
+          text.includes('McDonald') || text.includes('スターバックス') || text.includes('サブウェイ') ||
+          text.includes('マクド') || text.includes('スターバックス') || text.includes('SUBWAY') ||
+          text.includes('Pizza') || text.includes('ピッツ') || text.includes('restaurant')) {
         return '食費';
       }
       if (text.includes('電力') || text.includes('ガス') || text.includes('水道') ||
-          text.includes('NHK') || text.includes('電気')) {
+          text.includes('NHK') || text.includes('電気') || text.includes('光') ||
+          text.includes('KDDI') || text.includes('ソフトバンク') || text.includes('docomo') ||
+          text.includes('NTT') || text.includes('au') || text.includes('internet') || text.includes('通信') ||
+          text.includes('VOD') || text.includes('CATV')) {
         return '光熱費';
       }
-      if (text.includes('NTT') || text.includes('光通信') || text.includes('インターネット') ||
-          text.includes('docomo') || text.includes('au') || text.includes('SoftBank')) {
+      if (text.includes('インターネット') ||
+          text.includes('docomo') || text.includes('au') || text.includes('SoftBank') ||
+          text.includes('KDDI') || text.includes('NTT') || text.includes('Vodafone') ||
+          text.includes('light') || text.includes('fiber')) {
         return '通信費';
       }
       if (text.includes('JR') || text.includes('バス') || text.includes('地下鉄') ||
-          text.includes('タクシー') || text.includes('高速')) {
+          text.includes('タクシー') || text.includes('高速') || text.includes('航空券') ||
+          text.includes('Suica') || text.includes('PASMO') || text.includes('Tamaneguchi') ||
+          text.includes('Japan Railway') || text.includes('rail') || text.includes('bus') || text.includes('metro')) {
         return '交通費';
       }
-      if (text.includes('医療') || text.includes('薬局') || text.includes('病院')) {
+      if (text.includes('医療') || text.includes('薬局') || text.includes('病院') ||
+          text.includes('クリニック') || text.includes('歯医者') || text.includes('薬') ||
+          text.includes('medical') || text.includes('pharmacy') || text.includes('hospital') || text.includes('clinic')) {
         return '医療費';
       }
       return '雑費';
     }
+    
     function updateUI() {
       calculateStats();
       renderReceipts();
       renderCategories();
       toggleClearButton();
     }
+    
     function calculateStats() {
       const total = receipts.reduce((sum, r) => sum + (r.amount || 0), 0);
       const count = receipts.length;
@@ -308,32 +643,41 @@
       receiptCountEl.textContent = count;
       saveToStorage();
     }
+    
     const totalAmountEl = document.getElementById('total-amount');
     const receiptCountEl = document.getElementById('receipt-count');
     const totalDatesEl = document.getElementById('total-dates');
+    
     function renderReceipts() {
       const container = document.getElementById('receipts-container');
       if (receipts.length === 0) {
         container.innerHTML = '<p style="color: #999; text-align: center; padding: 20px;">レシート画像をアップロードしてください</p>';
         return;
       }
-      const html = receipts.map((r, index) => '
-        <div class="receipt-card" style="animation: fadeIn 0.3s ease-out ' + (index * 0.1) + 's">
+      
+      const html = receipts.map((r, index) => `
+        <div class="receipt-card" style="animation: fadeIn 0.3s ease-out ${index * 0.1}s">
           <div class="receipt-header">
-            <img src="' + r.imageData + '" alt="レシート画像" class="receipt-thumb">
+            <img src="${r.imageData || '#placeholder'}" alt="レシート画像" class="receipt-thumb" style="display: none;">
             <div class="receipt-info">
-              <div class="receipt-title">' + r.category + '</div>
-              <div class="receipt-details">' + r.date.toLocaleDateString('ja-JP') + '</div>
-              <div class="receipt-amount">¥' + r.amount.toLocaleString() + '</div>
+              <div class="receipt-title">${r.category}</div>
+              <div class="receipt-details">${r.date.toLocaleDateString('ja-JP')}</div>
+              <div class="receipt-amount">¥${Math.floor(r.amount) || 0}</div>
             </div>
           </div>
           <div class="receipt-date">
-            ' + r.date.toLocaleDateString('ja-JP') + ' | ' + r.category + ' | ¥' + r.amount.toLocaleString() + '
+            ${r.date.toLocaleDateString('ja-JP')} | ${r.category} | ¥${Math.floor(r.amount)}
           </div>
+          ${r.ocrText ? `
+          <div class="ocr-info">
+            OCR 抽出：
+            <div class="ocr-preview">${r.ocrText.replace(/\n/g, ' | ').substring(0, 100)}${r.ocrText.length > 100 ? '...' : ''}</div>
+          </div>` : ''}
         </div>
-      ').join('');
+      `).join('');
       container.innerHTML = html;
     }
+    
     function renderCategories() {
       const categoryMap = {};
       receipts.forEach(r => {
@@ -341,33 +685,36 @@
         categoryMap[cat] = (categoryMap[cat] || 0) + (r.amount || 0);
       });
       const sorted = Object.entries(categoryMap).sort((a, b) => b[1] - a[1]);
-      const html = sorted.map(([cat, amount]) => '
+      const html = sorted.map(([cat, amount]) => `
         <div class="category-item">
-          <div class="category-bar" style="width: ' + (amount / (totalAmountEl.textContent.includes('¥') ? parseInt(totalAmountEl.textContent.replace('¥', '')) : 0) * 100) + '%">
-            <span>' + amount.toLocaleString() + '円</span>
+          <div class="category-bar" style="width: ${(amount / (totalAmountEl.textContent.includes('¥') ? parseInt(totalAmountEl.textContent.replace('¥', '')) : 0) * 100)}%">
+            <span>${amount.toLocaleString()}円</span>
           </div>
-          <div class="category-name" style="color: ' + (categories.find(c => c.name === cat)?.color || '#666') + '">' + cat + '</div>
-          <div class="category-total">' + amount.toLocaleString() + '円</div>
+          <div class="category-name" style="color: ${categories.find(c => c.name === cat)?.color || '#666'}">${cat}</div>
+          <div class="category-total">${amount.toLocaleString()}円</div>
         </div>
-      ').join('');
+      `).join('');
       document.getElementById('category-list').innerHTML = html;
     }
+    
     function toggleClearButton() {
       const btn = document.getElementById('clear-btn');
       if (btn) {
         btn.style.display = receipts.length > 0 ? 'block' : 'none';
       }
     }
-    const clearBtn = document.getElementById('clear-btn');
-    if (clearBtn) {
-      clearBtn.addEventListener('click', () => {
-        if (confirm('すべてのデータをリセットしますか？')) {
-          receipts = [];
-          saveToStorage();
-          updateUI();
-        }
-      });
-    }
+    
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      if (confirm('すべてのデータをリセットしますか？')) {
+        receipts = [];
+        saveToStorage();
+        usageCount = 0;
+        saveUsageCount(usageCount);
+        updateUI();
+      }
+    });
+    
+    // Init on load
     init();
   </script>
 </body>
